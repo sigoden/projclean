@@ -175,7 +175,7 @@ impl App {
     }
 
     fn draw_table_view(&mut self, frame: &mut Frame, area: Rect) {
-        let path_width = area.width - 17; // 2(border) + 1(padding) + 3(gap) + 1(indicator) + 5(day) + 5(size)
+        let path_width = area.width.saturating_sub(17); // 2(border) + 1(padding) + 3(gap) + 1(indicator) + 5(day) + 5(size)
         let widths = [
             Constraint::Length(1),
             Constraint::Length(path_width),

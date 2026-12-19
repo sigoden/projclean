@@ -235,7 +235,7 @@ fn select_rules() -> Result<Vec<(String, String)>> {
 
     let selections = MultiSelect::new("Select search rules:", options.clone())
         .with_formatter(formatter)
-        .with_page_size(height - min_height)
+        .with_page_size(height.saturating_sub(min_height).max(1))
         .prompt()
         .unwrap_or_default();
 
