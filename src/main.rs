@@ -67,10 +67,20 @@ fn start(running: Arc<AtomicBool>) -> Result<()> {
     let (tx, rx) = channel();
     let tx2 = tx.clone();
 
-    thread::spawn(move || search(entry, config, tx2, running));
+    thread::spawn(move || {
+        if let Err(err) = search(entry, config, tx2.clone(), running) {
+            let _ = tx2.send(Message::PutError(
+                PathBuf::new(),
+                format!("Search failed: {err}"),
+            ));
+            let _ = tx2.send(Message::DoneSearch);
+        }
+    });
     if matches.get_flag("delete-all") {
+        drop(tx);
         delete_all(rx)?;
     } else if matches.get_flag("print") {
+        drop(tx);
         ls(rx)?;
     } else {
         run(rx, tx)?;

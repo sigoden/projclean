@@ -104,6 +104,9 @@ pub fn ls(rx: Receiver<Message>) -> Result<()> {
             Message::AddPath(path) => {
                 println!("{}", path.path.display());
             }
+            Message::PutError(_, message) => {
+                eprintln!("{message}");
+            }
             Message::DoneSearch => break,
             _ => {}
         }
@@ -118,6 +121,9 @@ pub fn delete_all(rx: Receiver<Message>) -> Result<()> {
         match message {
             Message::AddPath(path) => {
                 spawn_delete_path(pool.clone(), path.path.clone(), wg.clone());
+            }
+            Message::PutError(_, message) => {
+                eprintln!("{message}");
             }
             Message::DoneSearch => break,
             _ => {}
