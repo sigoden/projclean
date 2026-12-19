@@ -425,13 +425,15 @@ fn spawn_delete_path(pool: ThreadPool, path: PathBuf, sender: Sender<Message>) {
 
 fn delete_path(path: PathBuf, sender: Sender<Message>) {
     match remove_dir_all(&path) {
-        Ok(_) => sender.send(Message::SetPathDeleted(path)).unwrap(),
+        Ok(_) => {
+            let _ = sender.send(Message::SetPathDeleted(path));
+        }
         Err(err) => {
             let msg = Message::PutError(
                 path.clone(),
                 format!("Cannot delete '{}', {}", path.display(), err),
             );
-            sender.send(msg).unwrap()
+            let _ = sender.send(msg);
         }
     }
 }
@@ -478,6 +480,13 @@ mod tests {
         app.handle_next_message(&rx);
         assert_eq!(app.items.len(), 2);
         assert_eq!(app.app_state, AppState::SearchingDone);
+    }
+
+    #[test]
+    fn test_delete_path_with_closed_channel() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        drop(rx);
+        delete_path(PathBuf::from("/nonexistent/projclean-test-path"), tx);
     }
 
     #[test]
