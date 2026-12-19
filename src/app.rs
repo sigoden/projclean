@@ -403,15 +403,14 @@ impl App {
 fn truncate_path(path: &str, width: u16) -> String {
     let preserve_len: usize = PATH_PRESERVE_WIDTH;
     let width = (width as usize).max(2 * preserve_len + 3);
-    let len = path.len();
-    if len <= width {
+    let count = path.chars().count();
+    if count <= width {
         return path.to_string();
     }
-    format!(
-        "{}...{}",
-        &path[0..preserve_len],
-        &path[(len - width + preserve_len + 3)..]
-    )
+    let tail_len = width - preserve_len - 3;
+    let prefix: String = path.chars().take(preserve_len).collect();
+    let suffix: String = path.chars().skip(count - tail_len).collect();
+    format!("{prefix}...{suffix}")
 }
 
 fn spawn_delete_path(pool: ThreadPool, path: PathBuf, sender: Sender<Message>) {
@@ -440,5 +439,13 @@ mod tests {
         app.previous();
         app.previous();
         assert_eq!(app.table_state.selected(), None);
+    }
+
+    #[test]
+    fn test_truncate_path_with_multibyte_chars() {
+        let path = "项目/目录/中文路径/测试/这是一个非常非常长的路径名称/子目录";
+        let truncated = truncate_path(path, 27);
+        assert_eq!(truncated.chars().count(), 27);
+        assert!(truncated.contains("..."));
     }
 }
