@@ -100,21 +100,22 @@ impl App {
     }
 
     fn handle_next_message(&mut self, rx: &Receiver<Message>) {
-        let Ok(item) = rx.try_recv() else { return };
-        match item {
-            Message::AddPath(item) => {
-                self.total_size += item.size.unwrap_or_default();
-                self.add_item(item);
-            }
-            Message::DoneSearch => {
-                self.app_state = AppState::SearchingDone;
-            }
-            Message::SetPathDeleted(path) => {
-                let size = self.set_item_deleted(path);
-                self.total_saved_size += size.unwrap_or_default();
-            }
-            Message::PutError(message) => {
-                self.error = Some(message);
+        while let Ok(item) = rx.try_recv() {
+            match item {
+                Message::AddPath(item) => {
+                    self.total_size += item.size.unwrap_or_default();
+                    self.add_item(item);
+                }
+                Message::DoneSearch => {
+                    self.app_state = AppState::SearchingDone;
+                }
+                Message::SetPathDeleted(path) => {
+                    let size = self.set_item_deleted(path);
+                    self.total_saved_size += size.unwrap_or_default();
+                }
+                Message::PutError(message) => {
+                    self.error = Some(message);
+                }
             }
         }
     }
@@ -439,6 +440,21 @@ mod tests {
         app.previous();
         app.previous();
         assert_eq!(app.table_state.selected(), None);
+    }
+
+    #[test]
+    fn test_handle_all_pending_messages() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        for name in ["a", "b"] {
+            let path = PathBuf::from(name);
+            let item = PathItem::new(path.clone(), path, "node_modules", None, None, Some(1));
+            tx.send(Message::AddPath(item)).unwrap();
+        }
+        tx.send(Message::DoneSearch).unwrap();
+        let mut app = App::default();
+        app.handle_next_message(&rx);
+        assert_eq!(app.items.len(), 2);
+        assert_eq!(app.app_state, AppState::SearchingDone);
     }
 
     #[test]
