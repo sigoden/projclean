@@ -163,7 +163,7 @@ impl FromStr for Rule {
 pub enum Message {
     AddPath(PathItem),
     SetPathDeleted(PathBuf),
-    PutError(String),
+    PutError(PathBuf, String),
     DoneSearch,
 }
 

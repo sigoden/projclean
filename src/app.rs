@@ -113,7 +113,12 @@ impl App {
                     let size = self.set_item_deleted(path);
                     self.total_saved_size += size.unwrap_or_default();
                 }
-                Message::PutError(message) => {
+                Message::PutError(path, message) => {
+                    for item in self.items.iter_mut().filter(|item| item.path == path) {
+                        if item.state == PathState::StartDeleting {
+                            item.state = PathState::Normal;
+                        }
+                    }
                     self.error = Some(message);
                 }
             }
@@ -359,7 +364,7 @@ impl App {
 
     fn delete_all_items(&mut self, sender: Sender<Message>) {
         for item in self.items.iter_mut() {
-            if item.state == PathState::Normal && item.size.is_some() {
+            if item.state == PathState::Normal {
                 item.state = PathState::StartDeleting;
                 spawn_delete_path(self.pool.clone(), item.path.clone(), sender.clone());
             }
@@ -369,7 +374,7 @@ impl App {
     fn start_deleting_item(&mut self) -> Option<PathBuf> {
         let index = self.table_state.selected()?;
         let item = self.items.get_mut(index)?;
-        if item.state == PathState::Normal && item.size.is_some() {
+        if item.state == PathState::Normal {
             item.state = PathState::StartDeleting;
             Some(item.path.clone())
         } else {
@@ -378,12 +383,12 @@ impl App {
     }
 
     fn set_item_deleted(&mut self, path: PathBuf) -> Option<u64> {
-        if let Some(item) = self.items.iter_mut().find(|item| item.path == path) {
+        let mut size = None;
+        for item in self.items.iter_mut().filter(|item| item.path == path) {
             item.state = PathState::Deleted;
-            item.size
-        } else {
-            None
+            size = item.size.or(size);
         }
+        size
     }
 
     fn spinner(&self) -> &'static str {
@@ -422,7 +427,10 @@ fn delete_path(path: PathBuf, sender: Sender<Message>) {
     match remove_dir_all(&path) {
         Ok(_) => sender.send(Message::SetPathDeleted(path)).unwrap(),
         Err(err) => {
-            let msg = Message::PutError(format!("Cannot delete '{}', {}", path.display(), err));
+            let msg = Message::PutError(
+                path.clone(),
+                format!("Cannot delete '{}', {}", path.display(), err),
+            );
             sender.send(msg).unwrap()
         }
     }
@@ -440,6 +448,21 @@ mod tests {
         app.previous();
         app.previous();
         assert_eq!(app.table_state.selected(), None);
+    }
+
+    #[test]
+    fn test_put_error_resets_deleting_item() {
+        let path = PathBuf::from("node_modules");
+        let item = PathItem::new(path.clone(), path.clone(), "node_modules", None, None, None);
+        let mut app = App::default();
+        app.items.push(item);
+        app.table_state.select(Some(0));
+        assert_eq!(app.start_deleting_item(), Some(path.clone()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Message::PutError(path, "failed".into())).unwrap();
+        app.handle_next_message(&rx);
+        assert_eq!(app.items[0].state, PathState::Normal);
+        assert_eq!(app.error.as_deref(), Some("failed"));
     }
 
     #[test]
