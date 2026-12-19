@@ -218,7 +218,7 @@ impl App {
             let path_str = item.relative_path.display().to_string();
             let path_cell = if let Some(project_type) = &item.project_type {
                 let tag = format!(" [{}]", project_type);
-                let path_only_width = path_width.saturating_sub(tag.len() as u16).max(10);
+                let path_only_width = path_width.saturating_sub(tag.chars().count() as u16);
                 let truncated = truncate_path(&path_str, path_only_width);
                 let full = format!("{truncated}{tag}");
                 let (path_part, tag_part) = full.split_at(full.len() - tag.len());
@@ -443,10 +443,17 @@ impl App {
 
 fn truncate_path(path: &str, width: u16) -> String {
     let preserve_len: usize = PATH_PRESERVE_WIDTH;
-    let width = (width as usize).max(2 * preserve_len + 3);
+    let width = width as usize;
     let count = path.chars().count();
     if count <= width {
         return path.to_string();
+    }
+    if width <= 3 {
+        return ".".repeat(width);
+    }
+    if width < 2 * preserve_len + 3 {
+        let prefix: String = path.chars().take(width - 3).collect();
+        return format!("{prefix}...");
     }
     let tail_len = width - preserve_len - 3;
     let prefix: String = path.chars().take(preserve_len).collect();
@@ -550,5 +557,15 @@ mod tests {
         let truncated = truncate_path(path, 27);
         assert_eq!(truncated.chars().count(), 27);
         assert!(truncated.contains("..."));
+    }
+
+    #[test]
+    fn test_truncate_path_with_small_width() {
+        let path = "abcdefghijklmnopqrst";
+        assert_eq!(truncate_path(path, 0), "");
+        assert_eq!(truncate_path(path, 2), "..");
+        assert_eq!(truncate_path(path, 4), "a...");
+        assert_eq!(truncate_path(path, 10), "abcdefg...");
+        assert_eq!(truncate_path("abc", 10), "abc");
     }
 }
