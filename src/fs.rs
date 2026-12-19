@@ -64,14 +64,16 @@ pub fn search(
                         continue;
                     }
                     let time = last_modified(&path).ok();
-                    if let (Some((expect, order)), Some(time)) = (config.time, time) {
+                    if let Some((expect, order)) = config.time {
+                        let Some(time) = time else { continue };
                         if !compare(order, expect, (time.as_secs_f64() / 86400.0).ceil() as _) {
                             continue;
                         }
                     }
 
                     let size = du(&path).ok();
-                    if let (Some((expect, order)), Some(size)) = (config.size, size) {
+                    if let Some((expect, order)) = config.size {
+                        let Some(size) = size else { continue };
                         if !compare(order, expect, size) {
                             continue;
                         }
@@ -222,8 +224,7 @@ fn last_modified(path: &Path) -> Result<Duration> {
     let metadata = std::fs::metadata(path)?;
     let modified = metadata.modified()?;
     let now = SystemTime::now();
-    let output = now.duration_since(modified)?;
-    Ok(output)
+    Ok(now.duration_since(modified).unwrap_or_default())
 }
 
 #[cfg(test)]
