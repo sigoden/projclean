@@ -37,9 +37,9 @@ pub fn search(
                 if let Ok(dir_entry) = dir_entry_result {
                     if let Some(name) = dir_entry.file_name.to_str() {
                         if config_clone.exclude.contains(&name.to_string()) {
-                            dir_entry.read_children_path = None;
+                            dir_entry.read_children = None;
                         } else if let Some((rule_id, purges)) = matches.get(name) {
-                            dir_entry.read_children_path = None;
+                            dir_entry.read_children = None;
                             dir_entry.client_state = Some((rule_id.to_string(), purges.to_vec()));
                         }
                     }
