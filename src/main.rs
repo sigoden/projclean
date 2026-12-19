@@ -189,11 +189,12 @@ fn set_working_dir(matches: &clap::ArgMatches) -> Result<PathBuf> {
 
         if !is_existing_directory(current_dir) {
             return Err(anyhow!(
-                "The '--file' path '{}' is not a directory.",
+                "The '--cwd' path '{}' is not a directory.",
                 current_dir.to_string_lossy()
             ));
         }
-        let base_directory = canonicalize(current_dir).unwrap();
+        let base_directory = canonicalize(current_dir)
+            .with_context(|| format!("Cannot resolve '{}'", current_dir.to_string_lossy()))?;
         env::set_current_dir(&base_directory).with_context(|| {
             format!(
                 "Cannot set '{}' as the current working directory",
