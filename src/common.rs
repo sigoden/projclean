@@ -16,14 +16,6 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn is_rule_no_detect(&self, id: &str) -> bool {
-        if let Some(rule) = self.rules.iter().find(|rule| rule.id.as_str() == id) {
-            rule.no_detect()
-        } else {
-            false
-        }
-    }
-
     pub fn add_rule(&mut self, value: &str) -> Result<()> {
         let rule: Rule = value.parse()?;
         self.rules.push(rule);

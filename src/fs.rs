@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use threadpool::ThreadPool;
 
-use crate::{Config, Message, PathItem};
+use crate::{common::Rule, Config, Message, PathItem};
 
 pub fn search(
     entry: PathBuf,
@@ -20,7 +20,7 @@ pub fn search(
     running: Arc<AtomicBool>,
 ) -> Result<()> {
     let config_clone = config.clone();
-    let walk_dir = WalkDirGeneric::<((), Option<(String, Vec<String>)>)>::new(entry.clone())
+    let walk_dir = WalkDirGeneric::<((), Option<(usize, Vec<String>)>)>::new(entry.clone())
         .skip_hidden(false)
         .process_read_dir(move |_depth, _path, _state, children| {
             let mut checker = Checker::new(&config_clone);
@@ -38,9 +38,9 @@ pub fn search(
                     if let Some(name) = dir_entry.file_name.to_str() {
                         if config_clone.exclude.contains(&name.to_string()) {
                             dir_entry.read_children = None;
-                        } else if let Some((rule_id, purges)) = matches.get(name) {
+                        } else if let Some((rule_index, purges)) = matches.get(name) {
                             dir_entry.read_children = None;
-                            dir_entry.client_state = Some((rule_id.to_string(), purges.to_vec()));
+                            dir_entry.client_state = Some((*rule_index, purges.to_vec()));
                         }
                     }
                 }
@@ -53,7 +53,10 @@ pub fn search(
             return Ok(());
         }
         if let Ok(dir_entry) = &dir_entry_result {
-            if let Some((rule_id, purges)) = dir_entry.client_state.as_ref() {
+            if let Some((rule_index, purges)) = dir_entry.client_state.as_ref() {
+                let rule = &config.rules[*rule_index];
+                let rule_id = rule.get_id();
+                let project_type = rule.get_project_type().map(|s| s.to_string());
                 let entry_path = dir_entry.path();
                 for purge in purges {
                     let mut path = entry_path.clone();
@@ -78,15 +81,15 @@ pub fn search(
                             continue;
                         }
                     }
-                    let project_type = config
-                        .rules
-                        .iter()
-                        .find(|r| r.get_id() == rule_id)
-                        .and_then(|r| r.get_project_type())
-                        .map(|s| s.to_string());
                     let relative_path = path.strip_prefix(&entry)?.to_path_buf();
-                    let path_item =
-                        PathItem::new(path, relative_path, rule_id, project_type, time, size);
+                    let path_item = PathItem::new(
+                        path,
+                        relative_path,
+                        rule_id,
+                        project_type.clone(),
+                        time,
+                        size,
+                    );
                     let _ = tx.send(Message::AddPath(path_item));
                 }
             }
@@ -153,8 +156,7 @@ fn compare<T: PartialOrd>(order: Ordering, expect: T, target: T) -> bool {
 
 #[derive(Debug)]
 struct Checker<'a, 'b> {
-    matches: HashMap<&'a str, CheckMatches<'a, 'b>>,
-    config: &'a Config,
+    rules: Vec<(&'a Rule, CheckMatches<'a, 'b>)>,
 }
 
 #[derive(Debug, Default)]
@@ -166,17 +168,19 @@ struct CheckMatches<'a, 'b> {
 impl<'a, 'b> Checker<'a, 'b> {
     fn new(config: &'a Config) -> Self {
         Self {
-            config,
-            matches: Default::default(),
+            rules: config
+                .rules
+                .iter()
+                .map(|rule| (rule, CheckMatches::default()))
+                .collect(),
         }
     }
 
     fn check(&mut self, name: &'b str, is_dir: bool) {
-        for rule in &self.config.rules {
-            let matches = self.matches.entry(rule.get_id()).or_default();
+        for (rule, matches) in &mut self.rules {
             if is_dir {
                 if let Some(purges) = rule.check_target(name) {
-                    matches.purge.insert(name, purges.as_ref());
+                    matches.purge.insert(name, purges);
                 }
             }
             if rule.check_project(name) {
@@ -185,16 +189,12 @@ impl<'a, 'b> Checker<'a, 'b> {
         }
     }
 
-    fn to_matches(&self) -> HashMap<String, (&'a str, &'a Vec<String>)> {
+    fn to_matches(&self) -> HashMap<String, (usize, &'a Vec<String>)> {
         let mut output = HashMap::new();
-        for (rule_id, matches) in &self.matches {
-            if !matches.purge.is_empty()
-                && (!matches.check.is_empty() || self.config.is_rule_no_detect(rule_id))
-            {
+        for (index, (rule, matches)) in self.rules.iter().enumerate() {
+            if !matches.purge.is_empty() && (!matches.check.is_empty() || rule.no_detect()) {
                 for (name, purges) in &matches.purge {
-                    if !output.contains_key(*name) {
-                        output.insert(name.to_string(), (*rule_id, *purges));
-                    }
+                    output.entry(name.to_string()).or_insert((index, *purges));
                 }
             }
         }
@@ -260,6 +260,21 @@ mod tests {
         assert_match_paths!("target@Cargo.toml", &["target", "Cargo.toml"], &["target"]);
         assert_match_paths!("target@Cargo.toml", &["target.rs", "Cargo.toml"]);
         assert_match_paths!("Debug,Release@*.sln", &["Debug", "Demo.sln"], &["Debug"]);
+    }
+
+    #[test]
+    fn test_rule_precedence_follows_config_order() {
+        let mut config = Config::default();
+        assert!(config.add_named_rule("first", "target@Cargo.toml").is_ok());
+        assert!(config
+            .add_named_rule("second", "target@package.json")
+            .is_ok());
+        let mut checker = Checker::new(&config);
+        checker.check("target", true);
+        checker.check("Cargo.toml", true);
+        checker.check("package.json", true);
+        let matches = checker.to_matches();
+        assert_eq!(matches["target"].0, 0);
     }
 
     #[test]
