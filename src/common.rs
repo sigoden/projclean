@@ -66,12 +66,22 @@ fn parse_size(value: &str) -> Option<u64> {
         if let Some(value) = value.strip_suffix(ch) {
             let unit = 1024_u64.pow((i + 1) as _);
             let value: f64 = value.parse().ok()?;
-            let value = value * (unit as f64);
-            return Some(value as u64);
+            return to_size(value, unit as f64);
         }
     }
     let value: f64 = value.parse().ok()?;
-    Some(value as u64)
+    to_size(value, 1.0)
+}
+
+fn to_size(value: f64, unit: f64) -> Option<u64> {
+    if !value.is_finite() || value < 0.0 {
+        return None;
+    }
+    let bytes = value * unit;
+    if !bytes.is_finite() || bytes > u64::MAX as f64 {
+        return None;
+    }
+    Some(bytes as u64)
 }
 
 #[derive(Debug, Clone)]
@@ -117,37 +127,28 @@ impl FromStr for Rule {
     type Err = Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let (target_paths, detects) = match s.split_once('@') {
-            Some((v1, v2)) => (v1.trim().split(',').collect::<Vec<&str>>(), v2.trim()),
-            None => (s.split(',').collect(), ""),
-        };
+        let (target_part, detect_part) = s.split_once('@').unwrap_or((s, ""));
+        let target_paths: Vec<&str> = target_part
+            .split(',')
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .collect();
         let err_msg = || format!("Invalid rule '{}'", s);
         if target_paths.is_empty() {
             bail!("{}", err_msg())
         }
-        let detects = if detects.is_empty() {
-            vec![]
-        } else {
-            detects
-                .split(',')
-                .map(|v| glob::Pattern::new(v).with_context(err_msg))
-                .collect::<Result<_>>()?
-        };
+        let detects = detect_part
+            .split(',')
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(|v| glob::Pattern::new(v).with_context(err_msg))
+            .collect::<Result<Vec<_>>>()?;
         let mut targets: HashMap<String, Vec<String>> = HashMap::new();
         for target in target_paths {
-            match target.split_once('/') {
-                Some((dir, _)) => {
-                    targets
-                        .entry(dir.to_string())
-                        .or_default()
-                        .push(target.to_string());
-                }
-                None => {
-                    targets
-                        .entry(target.to_string())
-                        .or_default()
-                        .push(target.to_string());
-                }
+            let dir = target.split_once('/').map(|(dir, _)| dir).unwrap_or(target);
+            let entries = targets.entry(dir.to_string()).or_default();
+            if !entries.iter().any(|existing| existing == target) {
+                entries.push(target.to_string());
             }
         }
         Ok(Rule {
@@ -269,11 +270,29 @@ mod tests {
     }
 
     #[test]
+    fn test_invalid_rule() {
+        assert!("".parse::<Rule>().is_err());
+        assert!("@Cargo.toml".parse::<Rule>().is_err());
+        assert!(" , @Cargo.toml".parse::<Rule>().is_err());
+
+        let rule: Rule = " target , target @ Cargo.toml ".parse().unwrap();
+        assert_eq!(
+            rule.check_target("target"),
+            Some(&vec!["target".to_string()])
+        );
+        assert!(rule.check_project("Cargo.toml"));
+    }
+
+    #[test]
     fn test_parse_size() {
         assert_eq!(parse_size("1K"), Some(1024));
         assert_eq!(parse_size("1M"), Some(1024 * 1024));
         assert_eq!(parse_size("1G"), Some(1024 * 1024 * 1024));
         assert_eq!(parse_size("1T"), Some(1024 * 1024 * 1024 * 1024));
         assert_eq!(parse_size("1.2M"), Some(1258291));
+        assert_eq!(parse_size("NaN"), None);
+        assert_eq!(parse_size("inf"), None);
+        assert_eq!(parse_size("-1K"), None);
+        assert_eq!(parse_size("99999999999999999999T"), None);
     }
 }
