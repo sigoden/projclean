@@ -339,17 +339,39 @@ impl App {
     }
 
     fn order_by_path(&mut self) {
+        let selected = self.selected_item_key();
         self.items
             .sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
+        self.restore_selection(selected);
     }
 
     fn order_by_lastmod(&mut self) {
+        let selected = self.selected_item_key();
         self.items.sort_by_key(|a| std::cmp::Reverse(a.time));
+        self.restore_selection(selected);
     }
 
     fn order_by_size(&mut self) {
+        let selected = self.selected_item_key();
         self.items
             .sort_by_key(|a| std::cmp::Reverse(a.size.unwrap_or_default()));
+        self.restore_selection(selected);
+    }
+
+    fn selected_item_key(&self) -> Option<(PathBuf, String)> {
+        self.table_state
+            .selected()
+            .and_then(|i| self.items.get(i))
+            .map(|item| (item.path.clone(), item.rule_id.clone()))
+    }
+
+    fn restore_selection(&mut self, key: Option<(PathBuf, String)>) {
+        let index = key.and_then(|(path, rule_id)| {
+            self.items
+                .iter()
+                .position(|item| item.path == path && item.rule_id == rule_id)
+        });
+        self.table_state.select(index);
     }
 
     fn add_item(&mut self, item: PathItem) {
@@ -450,6 +472,26 @@ mod tests {
         app.previous();
         app.previous();
         assert_eq!(app.table_state.selected(), None);
+    }
+
+    #[test]
+    fn test_sort_keeps_selected_item() {
+        let mut app = App::default();
+        for (name, size) in [("a", 1), ("b", 3), ("c", 2)] {
+            let path = PathBuf::from(name);
+            app.items.push(PathItem::new(
+                path.clone(),
+                path,
+                "node_modules",
+                None,
+                None,
+                Some(size),
+            ));
+        }
+        app.table_state.select(Some(0));
+        app.order_by_size();
+        assert_eq!(app.items[0].path, PathBuf::from("b"));
+        assert_eq!(app.table_state.selected(), Some(2));
     }
 
     #[test]
