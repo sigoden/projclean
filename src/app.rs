@@ -289,6 +289,10 @@ impl App {
 impl App {
     /// move selection to next item (with wrap around to the top)
     fn next(&mut self) {
+        if self.items.is_empty() {
+            self.table_state.select(None);
+            return;
+        }
         let next = self
             .table_state
             .selected()
@@ -299,6 +303,10 @@ impl App {
 
     /// select the previous item (with wrap around to the bottom)
     fn previous(&mut self) {
+        if self.items.is_empty() {
+            self.table_state.select(None);
+            return;
+        }
         let next = self
             .table_state
             .selected()
@@ -417,5 +425,20 @@ fn delete_path(path: PathBuf, sender: Sender<Message>) {
             let msg = Message::PutError(format!("Cannot delete '{}', {}", path.display(), err));
             sender.send(msg).unwrap()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_next_previous_with_empty_items() {
+        let mut app = App::default();
+        app.next();
+        app.next();
+        app.previous();
+        app.previous();
+        assert_eq!(app.table_state.selected(), None);
     }
 }
