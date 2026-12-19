@@ -29,7 +29,7 @@ pub fn search(
                     if config_clone.exclude.contains(&name.to_string()) {
                         continue;
                     }
-                    checker.check(name);
+                    checker.check(name, dir_entry.file_type.is_dir());
                 }
             }
             let matches = checker.to_matches();
@@ -163,11 +163,13 @@ impl<'a, 'b> Checker<'a, 'b> {
         }
     }
 
-    fn check(&mut self, name: &'b str) {
+    fn check(&mut self, name: &'b str, is_dir: bool) {
         for rule in &self.config.rules {
             let matches = self.matches.entry(rule.get_id()).or_default();
-            if let Some(purges) = rule.check_target(name) {
-                matches.purge.insert(name, purges.as_ref());
+            if is_dir {
+                if let Some(purges) = rule.check_target(name) {
+                    matches.purge.insert(name, purges.as_ref());
+                }
             }
             if rule.check_project(name) {
                 matches.check.insert(name);
@@ -238,7 +240,7 @@ mod tests {
             assert!(ret.is_ok());
             let mut checker = Checker::new(&config);
             for name in $names {
-                checker.check(name);
+                checker.check(name, true);
             }
             let matches = checker.to_matches();
             let matched_names: Vec<&str> = matches.keys().map(|v| v.as_str()).collect();
@@ -251,5 +253,15 @@ mod tests {
         assert_match_paths!("target@Cargo.toml", &["target", "Cargo.toml"], &["target"]);
         assert_match_paths!("target@Cargo.toml", &["target.rs", "Cargo.toml"]);
         assert_match_paths!("Debug,Release@*.sln", &["Debug", "Demo.sln"], &["Debug"]);
+    }
+
+    #[test]
+    fn test_ignore_file_as_purge_target() {
+        let mut config = Config::default();
+        assert!(config.add_rule("target@Cargo.toml").is_ok());
+        let mut checker = Checker::new(&config);
+        checker.check("target", false);
+        checker.check("Cargo.toml", false);
+        assert!(checker.to_matches().is_empty());
     }
 }
