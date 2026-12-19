@@ -58,30 +58,43 @@ pub fn run(rx: Receiver<Message>, tx: Sender<Message>) -> io::Result<()> {
     res
 }
 
-fn init_terminal() -> io::Result<Terminal<impl Backend>> {
+fn init_terminal() -> io::Result<Terminal<impl Backend<Error = io::Error>>> {
     enable_raw_mode()?;
-    stdout().execute(EnterAlternateScreen)?;
-    Terminal::new(CrosstermBackend::new(stdout()))
+    if let Err(err) = stdout().execute(EnterAlternateScreen) {
+        let _ = disable_raw_mode();
+        return Err(err);
+    }
+    match Terminal::new(CrosstermBackend::new(stdout())) {
+        Ok(terminal) => Ok(terminal),
+        Err(err) => {
+            let _ = stdout().execute(LeaveAlternateScreen);
+            let _ = disable_raw_mode();
+            Err(err)
+        }
+    }
 }
 
 fn restore_terminal(mut terminal: Terminal<impl Backend>) -> io::Result<()> {
-    disable_raw_mode()?;
-    stdout().execute(LeaveAlternateScreen)?;
+    let raw_mode_result = disable_raw_mode();
+    let mut stdout = stdout();
+    let screen_result = stdout.execute(LeaveAlternateScreen);
     let _ = terminal.show_cursor();
+    raw_mode_result?;
+    screen_result?;
     Ok(())
 }
 
 impl App {
     fn run(
         mut self,
-        terminal: &mut Terminal<impl Backend>,
+        terminal: &mut Terminal<impl Backend<Error = io::Error>>,
         tx: Sender<Message>,
         rx: Receiver<Message>,
     ) -> io::Result<()> {
         let tick_rate = Duration::from_millis(TICK_INTERVAL);
         let mut last_tick = Instant::now();
         while self.app_state != AppState::Exit {
-            let _ = terminal.draw(|frame| self.draw(frame));
+            terminal.draw(|frame| self.draw(frame))?;
 
             self.handle_next_message(&rx);
 
